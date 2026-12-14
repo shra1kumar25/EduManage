@@ -2,21 +2,28 @@
 from datetime import datetime, timedelta, timezone
 import secrets
 import hashlib
-from task_routes import router as task_router
-from fastapi import FastAPI, HTTPException, Response, Request
 
-from fastapi import FastAPI, HTTPException, Response
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 from pwdlib import PasswordHash
+
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Response,
+    Request,
+    Depends
+)
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, EmailStr, Field
 
 from database import (
     students_collection,
     users_collection,
     sessions_collection
 )
+
+from task_routes import router as task_router
 
 
 # Password hashing
@@ -29,7 +36,9 @@ app = FastAPI(
     description="Student Management System",
     version="1.0.0"
 )
+
 app.include_router(task_router)
+
 
 # CORS configuration
 app.add_middleware(
@@ -42,6 +51,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"]
 )
+
 
 # Student model
 class StudentCreate(BaseModel):
@@ -64,9 +74,9 @@ class UserLogin(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=128)
 
-# Verify current login session
-@app.get("/auth/me")
-def get_current_user(request: Request):
+
+# Authentication dependency
+def require_authenticated_user(request: Request):
 
     session_token = request.cookies.get("edumanage_session")
 
@@ -94,7 +104,10 @@ def get_current_user(request: Request):
     now = datetime.now(timezone.utc).replace(tzinfo=None)
 
     if session["expires_at"] <= now:
-        sessions_collection.delete_one({"_id": session["_id"]})
+        sessions_collection.delete_one({
+            "_id": session["_id"]
+        })
+
         raise HTTPException(
             status_code=401,
             detail="Session expired"
@@ -111,12 +124,21 @@ def get_current_user(request: Request):
             detail="User not found or inactive"
         )
 
+    return user
+
+
+# Verify current login session
+@app.get("/auth/me")
+def get_current_user(
+    current_user: dict = Depends(require_authenticated_user)
+):
+
     return {
         "authenticated": True,
         "user": {
-            "id": str(user["_id"]),
-            "name": user["name"],
-            "email": user["email"]
+            "id": str(current_user["_id"]),
+            "name": current_user["name"],
+            "email": current_user["email"]
         }
     }
 
@@ -168,9 +190,12 @@ def health_check():
     }
 
 
-# Get all students
+# Get all students - Authentication required
 @app.get("/students")
-def get_students():
+def get_students(
+    current_user: dict = Depends(require_authenticated_user)
+):
+
     students = list(students_collection.find())
 
     for student in students:
@@ -179,18 +204,22 @@ def get_students():
     return students
 
 
-# Get student by ID
+# Get student by ID - Authentication required
 @app.get("/students/{student_id}")
-def get_student(student_id: str):
+def get_student(
+    student_id: str,
+    current_user: dict = Depends(require_authenticated_user)
+):
+
     if not ObjectId.is_valid(student_id):
         raise HTTPException(
             status_code=400,
             detail="Invalid student ID"
         )
 
-    student = students_collection.find_one(
-        {"_id": ObjectId(student_id)}
-    )
+    student = students_collection.find_one({
+        "_id": ObjectId(student_id)
+    })
 
     if student is None:
         raise HTTPException(
@@ -199,13 +228,19 @@ def get_student(student_id: str):
         )
 
     student["_id"] = str(student["_id"])
+
     return student
 
 
-# Create student
+# Create student - Authentication required
 @app.post("/students", status_code=201)
-def create_student(student: StudentCreate):
+def create_student(
+    student: StudentCreate,
+    current_user: dict = Depends(require_authenticated_user)
+):
+
     student_data = student.model_dump()
+
     result = students_collection.insert_one(student_data)
 
     return {
@@ -217,6 +252,7 @@ def create_student(student: StudentCreate):
 # Signup API
 @app.post("/auth/signup", status_code=201)
 def signup(user: UserSignup):
+
     hashed_password = password_hash.hash(user.password)
 
     user_data = {
