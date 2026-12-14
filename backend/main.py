@@ -279,6 +279,32 @@ def update_student(
         "student_id": student_id
     }
 
+# Delete student - Authentication required
+@app.delete("/students/{student_id}")
+def delete_student(
+    student_id: str,
+    current_user: dict = Depends(require_authenticated_user)
+):
+    if not ObjectId.is_valid(student_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid student ID"
+        )
+
+    result = students_collection.delete_one(
+        {"_id": ObjectId(student_id)}
+    )
+
+    if result.deleted_count == 0:
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found"
+        )
+
+    return {
+        "message": "Student deleted successfully",
+        "student_id": student_id
+    }
 
 # Signup API
 @app.post("/auth/signup", status_code=201)
