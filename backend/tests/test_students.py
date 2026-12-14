@@ -1,9 +1,10 @@
 
 from bson import ObjectId
+from database import users_collection
 
 
 def create_authenticated_user(client):
-    # Register user
+    # Register user (public signup assigns professor by default)
     signup_response = client.post(
         "/auth/signup",
         json={
@@ -15,7 +16,13 @@ def create_authenticated_user(client):
 
     assert signup_response.status_code == 201
 
-    # Login and receive session cookie
+    # Promote this test user to admin in the test database
+    users_collection.update_one(
+        {"email": "admin@example.com"},
+        {"$set": {"role": "admin"}}
+    )
+
+    # Login with admin role
     login_response = client.post(
         "/auth/login",
         json={
@@ -25,6 +32,7 @@ def create_authenticated_user(client):
     )
 
     assert login_response.status_code == 200
+    assert login_response.json()["user"]["role"] == "admin"
     assert "edumanage_session" in client.cookies
 
 
