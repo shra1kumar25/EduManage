@@ -1,4 +1,5 @@
-name: EduManage CI Pipeline
+
+name: EduManage CI/CD Pipeline
 
 on:
   push:
@@ -71,3 +72,24 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: npm run build
+
+  deploy:
+    name: Deploy to Local Docker
+    runs-on: self-hosted
+    needs:
+      - backend
+      - frontend
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy EduManage
+        run: docker compose up -d --build
+
+      - name: Verify deployment
+        run: |
+          docker compose ps
+          curl --fail http://localhost/
+          curl --fail http://localhost:8000/
