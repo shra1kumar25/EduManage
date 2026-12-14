@@ -1,8 +1,15 @@
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import task_routes
+import tasks
 
+
+# --------------------------------------------------
+# 1. Test student notification task API
+# --------------------------------------------------
 
 def test_student_notification_queued(client, monkeypatch):
     def mock_delay(name, email):
@@ -32,6 +39,10 @@ def test_student_notification_queued(client, monkeypatch):
     }
 
 
+# --------------------------------------------------
+# 2. Test student report task API
+# --------------------------------------------------
+
 def test_student_report_queued(client, monkeypatch):
     def mock_delay():
         return SimpleNamespace(id="report-task-123")
@@ -51,6 +62,10 @@ def test_student_report_queued(client, monkeypatch):
         "status": "queued"
     }
 
+
+# --------------------------------------------------
+# 3. Test successful task status
+# --------------------------------------------------
 
 def test_task_status_success(client, monkeypatch):
     mock_task = SimpleNamespace(
@@ -81,6 +96,10 @@ def test_task_status_success(client, monkeypatch):
     }
 
 
+# --------------------------------------------------
+# 4. Test pending task status
+# --------------------------------------------------
+
 def test_task_status_pending(client, monkeypatch):
     mock_task = SimpleNamespace(
         status="PENDING",
@@ -102,6 +121,10 @@ def test_task_status_pending(client, monkeypatch):
         "status": "PENDING"
     }
 
+
+# --------------------------------------------------
+# 5. Test failed task status
+# --------------------------------------------------
 
 def test_task_status_failed(client, monkeypatch):
     mock_task = SimpleNamespace(
@@ -125,4 +148,111 @@ def test_task_status_failed(client, monkeypatch):
         "status": "FAILURE",
         "error": "Task execution failed"
     }
+
+
+# --------------------------------------------------
+# 6. Test actual MongoDB student report generation
+# --------------------------------------------------
+
+def test_generate_student_report_with_students(
+    monkeypatch,
+    tmp_path
+):
+    mock_students = [
+        {
+            "_id": "student-1",
+            "name": "Rahul Kumar",
+            "email": "rahul@example.com",
+            "age": 22,
+            "course": "Python",
+            "is_active": True
+        },
+        {
+            "_id": "student-2",
+            "name": "Priya Sharma",
+            "email": "priya@example.com",
+            "age": 23,
+            "course": "React",
+            "is_active": True
+        },
+        {
+            "_id": "student-3",
+            "name": "Arun Kumar",
+            "email": "arun@example.com",
+            "age": 24,
+            "course": "Java",
+            "is_active": False
+        }
+    ]
+
+    monkeypatch.setattr(
+        tasks,
+        "students_collection",
+        SimpleNamespace(find=lambda: mock_students)
+    )
+
+    monkeypatch.setattr(
+        tasks,
+        "REPORT_DIR",
+        str(tmp_path)
+    )
+
+    result = tasks.generate_student_report.run()
+
+    assert result["status"] == "completed"
+    assert result["summary"] == {
+        "total_students": 3,
+        "active_students": 2,
+        "inactive_students": 1
+    }
+
+    report_file = tmp_path / result["file_name"]
+
+    assert report_file.exists()
+
+    with open(report_file, encoding="utf-8") as file:
+        report_data = json.load(file)
+
+    assert report_data["report_name"] == "EduManage Student Report"
+    assert len(report_data["students"]) == 3
+    assert report_data["students"][0]["name"] == "Rahul Kumar"
+
+
+# --------------------------------------------------
+# 7. Test report generation with empty collection
+# --------------------------------------------------
+
+def test_generate_student_report_with_no_students(
+    monkeypatch,
+    tmp_path
+):
+    monkeypatch.setattr(
+        tasks,
+        "students_collection",
+        SimpleNamespace(find=lambda: [])
+    )
+
+    monkeypatch.setattr(
+        tasks,
+        "REPORT_DIR",
+        str(tmp_path)
+    )
+
+    result = tasks.generate_student_report.run()
+
+    assert result["status"] == "completed"
+    assert result["summary"] == {
+        "total_students": 0,
+        "active_students": 0,
+        "inactive_students": 0
+    }
+
+    report_file = tmp_path / result["file_name"]
+
+    assert report_file.exists()
+
+    with open(report_file, encoding="utf-8") as file:
+        report_data = json.load(file)
+
+    assert report_data["students"] == []
 
