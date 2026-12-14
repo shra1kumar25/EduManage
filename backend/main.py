@@ -1,14 +1,21 @@
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import secrets
+import hashlib
+from fastapi import FastAPI, HTTPException, Response, Request
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 from pwdlib import PasswordHash
 
-from database import students_collection, users_collection
+from database import (
+    students_collection,
+    users_collection,
+    sessions_collection
+)
 
 
 # Password hashing
@@ -33,7 +40,7 @@ app.add_middleware(
 )
 
 
-# Student request model
+# Student model
 class StudentCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
@@ -42,11 +49,101 @@ class StudentCreate(BaseModel):
     is_active: bool = True
 
 
-# Signup request model
+# Signup model
 class UserSignup(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=128)
+
+
+# Login model
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+
+# Verify current login session
+@app.get("/auth/me")
+def get_current_user(request: Request):
+
+    session_token = request.cookies.get("edumanage_session")
+
+    if not session_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated"
+        )
+
+    token_hash = hashlib.sha256(
+        session_token.encode()
+    ).hexdigest()
+
+    session = sessions_collection.find_one({
+        "token_hash": token_hash
+    })
+
+    if session is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid session"
+        )
+
+    # MongoDB returns naive UTC datetimes
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    if session["expires_at"] <= now:
+        sessions_collection.delete_one({"_id": session["_id"]})
+        raise HTTPException(
+            status_code=401,
+            detail="Session expired"
+        )
+
+    user = users_collection.find_one({
+        "_id": ObjectId(session["user_id"]),
+        "is_active": True
+    })
+
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="User not found or inactive"
+        )
+
+    return {
+        "authenticated": True,
+        "user": {
+            "id": str(user["_id"]),
+            "name": user["name"],
+            "email": user["email"]
+        }
+    }
+
+
+# Logout API
+@app.post("/auth/logout")
+def logout(request: Request, response: Response):
+
+    session_token = request.cookies.get("edumanage_session")
+
+    if session_token:
+        token_hash = hashlib.sha256(
+            session_token.encode()
+        ).hexdigest()
+
+        sessions_collection.delete_one({
+            "token_hash": token_hash
+        })
+
+    response.delete_cookie(
+        key="edumanage_session",
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        path="/"
+    )
+
+    return {
+        "message": "Logout successful"
+    }
 
 
 # Home endpoint
@@ -114,11 +211,9 @@ def create_student(student: StudentCreate):
     }
 
 
-# User signup
+# Signup API
 @app.post("/auth/signup", status_code=201)
 def signup(user: UserSignup):
-
-    # Hash the password using Argon2
     hashed_password = password_hash.hash(user.password)
 
     user_data = {
@@ -143,4 +238,71 @@ def signup(user: UserSignup):
         "user_id": str(result.inserted_id),
         "name": user.name,
         "email": str(user.email).lower()
+    }
+
+
+# Login API
+@app.post("/auth/login")
+def login(user: UserLogin, response: Response):
+
+    # Find registered user
+    existing_user = users_collection.find_one({
+        "email": str(user.email).lower()
+    })
+
+    if (
+        existing_user is None
+        or not password_hash.verify(
+            user.password,
+            existing_user["hashed_password"]
+        )
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password"
+        )
+
+    if not existing_user.get("is_active", False):
+        raise HTTPException(
+            status_code=403,
+            detail="User account is inactive"
+        )
+
+    # Generate secure random session token
+    session_token = secrets.token_urlsafe(32)
+
+    # Hash token before storing in MongoDB
+    token_hash = hashlib.sha256(
+        session_token.encode()
+    ).hexdigest()
+
+    # Session expiry: 1 hour
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+
+    sessions_collection.insert_one({
+        "token_hash": token_hash,
+        "user_id": str(existing_user["_id"]),
+        "created_at": datetime.now(timezone.utc),
+        "expires_at": expires_at
+    })
+
+    # Set HTTP-only session cookie
+    response.set_cookie(
+        key="edumanage_session",
+        value=session_token,
+        httponly=True,
+        secure=False,  # Local HTTP development only
+        samesite="lax",
+        max_age=3600,
+        path="/"
+    )
+
+    return {
+        "message": "Login successful",
+        "user": {
+            "id": str(existing_user["_id"]),
+            "name": existing_user["name"],
+            "email": existing_user["email"]
+        },
+        "session_expires_in": "1 hour"
     }
