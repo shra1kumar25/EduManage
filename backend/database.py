@@ -10,7 +10,12 @@ MONGO_URL = os.getenv(
 
 client = MongoClient(MONGO_URL)
 
-database = client["edumanage_db"]
+DATABASE_NAME = os.getenv(
+    "DATABASE_NAME",
+    "edumanage_db"
+)
+
+database = client[DATABASE_NAME]
 
 students_collection = database["students"]
 users_collection = database["users"]
