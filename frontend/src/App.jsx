@@ -4,6 +4,7 @@ import Navbar from "./components/Navbar";
 import Login from "./components/Login";
 import StudentList from "./components/StudentList";
 import StudentDashboard from "./components/StudentDashboard";
+import ProfessorDashboard from "./components/ProfessorDashboard";
 import { getCurrentUser, logout } from "./services/authService";
 import "./App.css";
 
@@ -59,13 +60,16 @@ function App() {
                             </button>
                         </div>
 
-                        {user.role === "student" && (
-                            <StudentDashboard />
+                        {user.role === "admin" && (
+                            <StudentList user={user} />
                         )}
 
-                        {(user.role === "admin" ||
-                            user.role === "professor") && (
-                            <StudentList user={user} />
+                        {user.role === "professor" && (
+                            <ProfessorDashboard />
+                        )}
+
+                        {user.role === "student" && (
+                            <StudentDashboard />
                         )}
                     </>
                 )}
