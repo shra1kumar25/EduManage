@@ -249,6 +249,37 @@ def create_student(
     }
 
 
+# Update student - Authentication required
+@app.put("/students/{student_id}")
+def update_student(
+    student_id: str,
+    student: StudentCreate,
+    current_user: dict = Depends(require_authenticated_user)
+):
+
+    if not ObjectId.is_valid(student_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid student ID"
+        )
+
+    result = students_collection.update_one(
+        {"_id": ObjectId(student_id)},
+        {"$set": student.model_dump()}
+    )
+
+    if result.matched_count == 0:
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found"
+        )
+
+    return {
+        "message": "Student updated successfully",
+        "student_id": student_id
+    }
+
+
 # Signup API
 @app.post("/auth/signup", status_code=201)
 def signup(user: UserSignup):
@@ -284,7 +315,6 @@ def signup(user: UserSignup):
 @app.post("/auth/login")
 def login(user: UserLogin, response: Response):
 
-    # Find registered user
     existing_user = users_collection.find_one({
         "email": str(user.email).lower()
     })
