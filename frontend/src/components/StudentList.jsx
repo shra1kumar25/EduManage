@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import {
     getStudents,
@@ -42,7 +41,35 @@ function StudentList({ user }) {
     };
 
     useEffect(() => {
-        fetchStudents();
+        let cancelled = false;
+
+        const loadStudents = async () => {
+            try {
+                const data = await getStudents();
+
+                if (!cancelled) {
+                    setStudents(data);
+                    setError("");
+                }
+            } catch (err) {
+                if (!cancelled) {
+                    setError(
+                        err.response?.data?.detail ||
+                        "Unable to load students."
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        loadStudents();
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     const handleChange = (e) => {
@@ -151,17 +178,39 @@ function StudentList({ user }) {
                 <form className="student-form" onSubmit={handleSubmit}>
                     <h3>{editingId ? "Edit Student" : "Add Student"}</h3>
 
-                    <input name="name" placeholder="Name"
-                        value={form.name} onChange={handleChange} required />
+                    <input
+                        name="name"
+                        placeholder="Name"
+                        value={form.name}
+                        onChange={handleChange}
+                        required
+                    />
 
-                    <input name="email" type="email" placeholder="Email"
-                        value={form.email} onChange={handleChange} required />
+                    <input
+                        name="email"
+                        type="email"
+                        placeholder="Email"
+                        value={form.email}
+                        onChange={handleChange}
+                        required
+                    />
 
-                    <input name="age" type="number" placeholder="Age"
-                        value={form.age} onChange={handleChange} required />
+                    <input
+                        name="age"
+                        type="number"
+                        placeholder="Age"
+                        value={form.age}
+                        onChange={handleChange}
+                        required
+                    />
 
-                    <input name="course" placeholder="Course"
-                        value={form.course} onChange={handleChange} required />
+                    <input
+                        name="course"
+                        placeholder="Course"
+                        value={form.course}
+                        onChange={handleChange}
+                        required
+                    />
 
                     <button type="submit">
                         {editingId ? "Update Student" : "Create Student"}
@@ -189,10 +238,13 @@ function StudentList({ user }) {
 
                     <button type="submit">Create Account</button>
 
-                    <button type="button" onClick={() => {
-                        setAccountStudent(null);
-                        setPassword("");
-                    }}>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setAccountStudent(null);
+                            setPassword("");
+                        }}
+                    >
                         Cancel
                     </button>
                 </form>
@@ -220,7 +272,9 @@ function StudentList({ user }) {
                                 <td>{student.email}</td>
                                 <td>{student.age}</td>
                                 <td>{student.course}</td>
-                                <td>{student.is_active ? "Active" : "Inactive"}</td>
+                                <td>
+                                    {student.is_active ? "Active" : "Inactive"}
+                                </td>
 
                                 {isAdmin && (
                                     <td>

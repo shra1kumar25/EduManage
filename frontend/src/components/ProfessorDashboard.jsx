@@ -1,10 +1,8 @@
-
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getStudents } from "../services/studentService";
 
 function ProfessorDashboard() {
     const [students, setStudents] = useState([]);
-    const [filteredStudents, setFilteredStudents] = useState([]);
     const [search, setSearch] = useState("");
     const [courseFilter, setCourseFilter] = useState("");
     const [loading, setLoading] = useState(true);
@@ -16,7 +14,6 @@ function ProfessorDashboard() {
             try {
                 const data = await getStudents();
                 setStudents(data);
-                setFilteredStudents(data);
             } catch (err) {
                 setError(
                     err.response?.data?.detail ||
@@ -30,22 +27,24 @@ function ProfessorDashboard() {
         fetchStudents();
     }, []);
 
-    useEffect(() => {
-        const results = students.filter((student) => {
+    const filteredStudents = useMemo(() => {
+        return students.filter((student) => {
+            const searchText = search.toLowerCase();
+
             const matchesSearch =
-                student.name.toLowerCase().includes(search.toLowerCase()) ||
-                student.email.toLowerCase().includes(search.toLowerCase());
+                student.name.toLowerCase().includes(searchText) ||
+                student.email.toLowerCase().includes(searchText);
 
             const matchesCourse =
                 !courseFilter || student.course === courseFilter;
 
             return matchesSearch && matchesCourse;
         });
+    }, [students, search, courseFilter]);
 
-        setFilteredStudents(results);
-    }, [search, courseFilter, students]);
-
-    const courses = [...new Set(students.map((student) => student.course))];
+    const courses = [
+        ...new Set(students.map((student) => student.course))
+    ];
 
     if (loading) return <p>Loading professor dashboard...</p>;
 
