@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import Navbar from "./components/Navbar";
 import Login from "./components/Login";
@@ -58,10 +59,14 @@ function App() {
                             </button>
                         </div>
 
-                        {user.role === "student" && <StudentDashboard />}
+                        {user.role === "student" && (
+                            <StudentDashboard />
+                        )}
 
                         {(user.role === "admin" ||
-                            user.role === "professor") && <StudentList />}
+                            user.role === "professor") && (
+                            <StudentList user={user} />
+                        )}
                     </>
                 )}
             </main>
