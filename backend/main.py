@@ -30,10 +30,16 @@ from task_routes import router as task_router
 password_hash = PasswordHash.recommended()
 
 
+# Available roles
+ADMIN = "admin"
+PROFESSOR = "professor"
+STUDENT = "student"
+
+
 # FastAPI application
 app = FastAPI(
     title="EduManage API",
-    description="Student Management System",
+    description="Student Management System with Role-Based Access Control",
     version="1.0.0"
 )
 
@@ -72,6 +78,11 @@ class UserSignup(BaseModel):
 # Login model
 class UserLogin(BaseModel):
     email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+# Student account creation model
+class StudentAccountCreate(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
 
 
@@ -127,6 +138,26 @@ def require_authenticated_user(request: Request):
     return user
 
 
+# RBAC dependency
+def require_role(*allowed_roles):
+
+    def role_checker(
+        current_user: dict = Depends(require_authenticated_user)
+    ):
+
+        user_role = current_user.get("role", PROFESSOR)
+
+        if user_role not in allowed_roles:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to perform this action"
+            )
+
+        return current_user
+
+    return role_checker
+
+
 # Verify current login session
 @app.get("/auth/me")
 def get_current_user(
@@ -138,7 +169,8 @@ def get_current_user(
         "user": {
             "id": str(current_user["_id"]),
             "name": current_user["name"],
-            "email": current_user["email"]
+            "email": current_user["email"],
+            "role": current_user.get("role", PROFESSOR)
         }
     }
 
@@ -190,10 +222,12 @@ def health_check():
     }
 
 
-# Get all students - Authentication required
+# Get all students - Admin and Professor
 @app.get("/students")
 def get_students(
-    current_user: dict = Depends(require_authenticated_user)
+    current_user: dict = Depends(
+        require_role(ADMIN, PROFESSOR)
+    )
 ):
 
     students = list(students_collection.find())
@@ -204,11 +238,44 @@ def get_students(
     return students
 
 
-# Get student by ID - Authentication required
+# Get own student profile - Student only
+@app.get("/students/me")
+def get_my_student_profile(
+    current_user: dict = Depends(
+        require_role(STUDENT)
+    )
+):
+
+    student_id = current_user.get("student_id")
+
+    if not student_id or not ObjectId.is_valid(student_id):
+        raise HTTPException(
+            status_code=404,
+            detail="Student profile not linked to this account"
+        )
+
+    student = students_collection.find_one({
+        "_id": ObjectId(student_id)
+    })
+
+    if student is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Student profile not found"
+        )
+
+    student["_id"] = str(student["_id"])
+
+    return student
+
+
+# Get student by ID - Admin and Professor
 @app.get("/students/{student_id}")
 def get_student(
     student_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    current_user: dict = Depends(
+        require_role(ADMIN, PROFESSOR)
+    )
 ):
 
     if not ObjectId.is_valid(student_id):
@@ -232,11 +299,13 @@ def get_student(
     return student
 
 
-# Create student - Authentication required
+# Create student - Admin only
 @app.post("/students", status_code=201)
 def create_student(
     student: StudentCreate,
-    current_user: dict = Depends(require_authenticated_user)
+    current_user: dict = Depends(
+        require_role(ADMIN)
+    )
 ):
 
     student_data = student.model_dump()
@@ -249,12 +318,81 @@ def create_student(
     }
 
 
-# Update student - Authentication required
+# Create student login account - Admin only
+@app.post("/students/{student_id}/account", status_code=201)
+def create_student_account(
+    student_id: str,
+    account: StudentAccountCreate,
+    current_user: dict = Depends(
+        require_role(ADMIN)
+    )
+):
+
+    if not ObjectId.is_valid(student_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid student ID"
+        )
+
+    student = students_collection.find_one({
+        "_id": ObjectId(student_id)
+    })
+
+    if student is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found"
+        )
+
+    email = str(student["email"]).lower()
+
+    existing_user = users_collection.find_one({
+        "email": email
+    })
+
+    if existing_user:
+        raise HTTPException(
+            status_code=409,
+            detail="A login account already exists for this student"
+        )
+
+    user_data = {
+        "name": student["name"],
+        "email": email,
+        "hashed_password": password_hash.hash(account.password),
+        "role": STUDENT,
+        "student_id": str(student["_id"]),
+        "is_active": True,
+        "created_at": datetime.now(timezone.utc)
+    }
+
+    try:
+        result = users_collection.insert_one(user_data)
+
+    except DuplicateKeyError:
+        raise HTTPException(
+            status_code=409,
+            detail="Email already registered"
+        )
+
+    return {
+        "message": "Student login account created successfully",
+        "user_id": str(result.inserted_id),
+        "student_id": str(student["_id"]),
+        "name": student["name"],
+        "email": email,
+        "role": STUDENT
+    }
+
+
+# Update student - Admin only
 @app.put("/students/{student_id}")
 def update_student(
     student_id: str,
     student: StudentCreate,
-    current_user: dict = Depends(require_authenticated_user)
+    current_user: dict = Depends(
+        require_role(ADMIN)
+    )
 ):
 
     if not ObjectId.is_valid(student_id):
@@ -279,12 +417,16 @@ def update_student(
         "student_id": student_id
     }
 
-# Delete student - Authentication required
+
+# Delete student - Admin only
 @app.delete("/students/{student_id}")
 def delete_student(
     student_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    current_user: dict = Depends(
+        require_role(ADMIN)
+    )
 ):
+
     if not ObjectId.is_valid(student_id):
         raise HTTPException(
             status_code=400,
@@ -306,7 +448,8 @@ def delete_student(
         "student_id": student_id
     }
 
-# Signup API
+
+# Signup API - New public users receive Professor role
 @app.post("/auth/signup", status_code=201)
 def signup(user: UserSignup):
 
@@ -316,6 +459,7 @@ def signup(user: UserSignup):
         "name": user.name,
         "email": str(user.email).lower(),
         "hashed_password": hashed_password,
+        "role": PROFESSOR,
         "is_active": True,
         "created_at": datetime.now(timezone.utc)
     }
@@ -333,7 +477,8 @@ def signup(user: UserSignup):
         "message": "User registered successfully",
         "user_id": str(result.inserted_id),
         "name": user.name,
-        "email": str(user.email).lower()
+        "email": str(user.email).lower(),
+        "role": PROFESSOR
     }
 
 
@@ -386,7 +531,7 @@ def login(user: UserLogin, response: Response):
         key="edumanage_session",
         value=session_token,
         httponly=True,
-        secure=False,  # Local HTTP development only
+        secure=False,
         samesite="lax",
         max_age=3600,
         path="/"
@@ -397,7 +542,8 @@ def login(user: UserLogin, response: Response):
         "user": {
             "id": str(existing_user["_id"]),
             "name": existing_user["name"],
-            "email": existing_user["email"]
+            "email": existing_user["email"],
+            "role": existing_user.get("role", PROFESSOR)
         },
         "session_expires_in": "1 hour"
     }
