@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 import secrets
 import hashlib
+from task_routes import router as task_router
 from fastapi import FastAPI, HTTPException, Response, Request
 
 from fastapi import FastAPI, HTTPException, Response
@@ -28,7 +29,7 @@ app = FastAPI(
     description="Student Management System",
     version="1.0.0"
 )
-
+app.include_router(task_router)
 
 # CORS configuration
 app.add_middleware(

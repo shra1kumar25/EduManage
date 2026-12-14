@@ -48,7 +48,25 @@ services:
     environment:
       MONGO_URL: mongodb://mongodb:27017/
       REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: amqp://guest:guest@rabbitmq:5672//
+      CELERY_BROKER_URL: amqp://edumanage:edumanage_dev_password@rabbitmq:5672//
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  celery_worker:
+    build: ./backend
+    container_name: edumanage-celery-worker
+    restart: unless-stopped
+    command: celery -A celery_app.celery_app worker --loglevel=info
+    environment:
+      MONGO_URL: mongodb://mongodb:27017/
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: amqp://edumanage:edumanage_dev_password@rabbitmq:5672//
       CELERY_RESULT_BACKEND: redis://redis:6379/1
     depends_on:
       mongodb:
@@ -71,3 +89,4 @@ volumes:
   mongodb_data:
   redis_data:
   rabbitmq_data:
+
